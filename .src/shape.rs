@@ -6,7 +6,8 @@
 //! a CSV of rows, or bytes that are nothing more than bytes. That is a shape.
 //! A shape turns a Stream into the parts that become a Message's Sections and
 //! names the message type the content announces — the root element, the
-//! top-level type, the interchange kind — when it announces one.
+//! top-level type, the interchange kind — when it announces one. A shape
+//! sections content; it does not validate it, which is a contract's work.
 //!
 //! The Foundation owns the trait and the choice; a technology owns one shape.
 //! Ids are the runtime's to mint, so a shape hands back parts, not Sections.
