@@ -200,6 +200,17 @@ impl Message {
         &self.sections
     }
 
+    /// Its size: the bytes of every Section's Stream, read from nothing —
+    /// what `metadata:size` routes on, and what a node weighs against its
+    /// ceiling to know a large Message (open problem 256).
+    #[must_use]
+    pub fn length(&self) -> u64 {
+        self.sections
+            .iter()
+            .map(|section| section.stream.length())
+            .sum()
+    }
+
     pub fn context(&self) -> &MessageContext {
         &self.context
     }
