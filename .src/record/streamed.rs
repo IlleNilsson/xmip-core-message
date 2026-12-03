@@ -23,18 +23,30 @@ pub enum Walked<E> {
 
 impl Delimited {
     /// How much of `bytes` ends on a whole record: up to and with the last
-    /// line break outside quotes, nothing where there is none.
+    /// line break outside quotes, nothing where there is none. A quote is
+    /// read as the walk reads it ([`Delimited::records`]): it opens a field
+    /// only where the field starts, a doubled one inside is content, and
+    /// anywhere else it is content. Until 2026-12-02 every quote opened or
+    /// closed, so a quote inside a field cut a later quoted field in two,
+    /// and a walk refused a record the whole walk took.
     #[must_use]
     pub fn complete(&self, bytes: &[u8]) -> usize {
-        let mut quoted = false;
-        let mut whole = 0;
-        for (at, byte) in bytes.iter().enumerate() {
-            if *byte == self.quote {
-                // A doubled quote toggles twice, as it should.
-                quoted = !quoted;
-            } else if *byte == b'\n' && !quoted {
+        let (mut quoted, mut starts, mut whole, mut at) = (false, true, 0, 0);
+        while let Some(byte) = bytes.get(at).copied() {
+            if quoted && byte == self.quote {
+                match bytes.get(at + 1) {
+                    Some(next) if *next == self.quote => at += 1,
+                    Some(_) => quoted = false,
+                    // Whether it closes or is doubled, the next piece says.
+                    None => return whole,
+                }
+            } else if !quoted && byte == self.quote && starts {
+                quoted = true;
+            } else if !quoted && byte == b'\n' {
                 whole = at + 1;
             }
+            starts = !quoted && (byte == self.separator || byte == b'\n');
+            at += 1;
         }
         whole
     }
@@ -124,6 +136,31 @@ mod tests {
         assert_eq!(csv.complete(b"a,b\nc,\"d\ne"), 4);
         assert_eq!(csv.complete(b"a,\"\"\"x\"\n"), 8);
         assert_eq!(csv.complete(b"no break"), 0);
+        // A quote inside a field is content, and opens nothing.
+        assert_eq!(csv.complete(b"x\"y\n\"a\nb\",c\nd"), 12);
+        // A quote at a piece's end may close or be doubled: not cut there.
+        assert_eq!(csv.complete(b"a\n\"b\nc\""), 2);
+    }
+
+    #[test]
+    fn a_quote_inside_a_field_is_walked_as_the_whole_walk_reads_it() {
+        let csv = Delimited::default();
+        let text = b"x\"y\n\"a\nb\",c\nd,e\n";
+        let whole: Vec<Vec<std::ops::Range<usize>>> = csv
+            .records(text)
+            .map(|record| record.expect("cuts").fields)
+            .collect();
+        for piece in 1..text.len() {
+            let mut fields = Vec::new();
+            let walked: Result<(), Walked<()>> =
+                csv.read_records(&mut &text[..], piece, |_, record| {
+                    fields.push(record.fields.len());
+                    Ok(())
+                });
+            assert!(walked.is_ok(), "{piece}: {walked:?}");
+            let counts: Vec<usize> = whole.iter().map(Vec::len).collect();
+            assert_eq!(fields, counts, "{piece}");
+        }
     }
 
     #[test]
